@@ -79,12 +79,17 @@ Linux 上如果差异图中的中文显示为方块，请安装中文字体：`s
 # 自动检测浏览器
 kina-archive snapshot https://kina.ink
 
+# 截取完整页面，最高 16384px（默认只截首屏 1920×1080，watch 同样支持）
+kina-archive snapshot https://kina.ink --full-page
+
 # 指定浏览器
 kina-archive snapshot https://kina.ink --browser edge
 
 # 指定超时时间（默认 60 秒）
 kina-archive snapshot https://kina.ink --timeout 120
 ```
+
+同一个网址请固定使用首屏或整页中的一种，切换后的第一次对比会把多出或缺少的部分计为变化。
 
 ### 对比模式（解决动态背景问题）
 
