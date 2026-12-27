@@ -3,6 +3,7 @@ import os
 import shutil
 import logging
 from datetime import datetime
+from html import escape
 from pathlib import Path
 
 logger = logging.getLogger("kina_archive.report")
@@ -61,8 +62,8 @@ header{{display:flex;align-items:center;justify-content:space-between;flex-wrap:
 footer{{margin-top:2.5rem;text-align:center;color:#5a5a78;font-size:0.8rem;border-top:1px solid rgba(0,0,0,0.03);padding-top:1.8rem;display:flex;justify-content:space-between;flex-wrap:wrap;gap:0.5rem}}
 footer a{{color:#1c1b26;text-decoration:none;border-bottom:1px dotted rgba(233,69,96,0.15);transition:color 0.15s;font-weight:500}}
 footer a:hover{{color:#e94560;border-bottom-color:#e94560}}
-@media(max-width:640px){{.container{{padding:1.2rem;border-radius:2rem}}.brand h1{{font-size:1.5rem}}.header-meta{{font-size:0.7rem;padding:0.2rem 0.8rem}}.stats{{grid-template-columns:repeat(2,1fr);gap:0.6rem}}.stat-card .number{{font-size:1.8rem}}.snapshot{{width:200px}}.change-item{{flex-wrap:wrap;gap:0.6rem}}.change-item .diff-thumb{{width:100%;height:auto;max-height:80px}}.url-header h2{{font-size:0.95rem}}
-@media(max-width:400px){{.stats{{grid-template-columns:1fr}}
+@media(max-width:640px){{.container{{padding:1.2rem;border-radius:2rem}}.brand h1{{font-size:1.5rem}}.header-meta{{font-size:0.7rem;padding:0.2rem 0.8rem}}.stats{{grid-template-columns:repeat(2,1fr);gap:0.6rem}}.stat-card .number{{font-size:1.8rem}}.snapshot{{width:200px}}.change-item{{flex-wrap:wrap;gap:0.6rem}}.change-item .diff-thumb{{width:100%;height:auto;max-height:80px}}.url-header h2{{font-size:0.95rem}}}}
+@media(max-width:400px){{.stats{{grid-template-columns:1fr}}}}
 </style>
 <style>
 /* 图片点击放大 */
@@ -126,6 +127,9 @@ class ReportGenerator:
         self.db_path = db_path
 
     def generate(self, output_path: str = "archive_report.html"):
+        if not os.path.exists(self.db_path):
+            raise FileNotFoundError(f"数据库不存在: {self.db_path}")
+
         output_path = Path(output_path)
         output_dir = output_path.parent or Path(".")
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -191,12 +195,12 @@ class ReportGenerator:
 
             ts = snap["timestamp"][:16]
             ih = snap["image_hash"][:8]
-            timeline += f'<div class="snapshot"><img src="{rel_path}" loading="lazy" alt="快照"><div class="meta"><span class="date"><i class="far fa-clock"></i> {ts}</span><span class="hash">{ih}...</span></div></div>'
+            timeline += f'<div class="snapshot"><img src="{escape(rel_path)}" loading="lazy" alt="快照"><div class="meta"><span class="date"><i class="far fa-clock"></i> {ts}</span><span class="hash">{ih}...</span></div></div>'
         timeline += '</div>'
 
         changes = conn.execute("""SELECT c.*,s1.image_path as old_path,s2.image_path as new_path
             FROM changes c LEFT JOIN snapshots s1 ON c.old_snapshot_id=s1.id
-            LEFT JOIN snapshots s2 ON c.new_snapshot_id=s2.id WHERE c.url=? ORDER BY c.detected_at DESC LIMIT 5""", (url,)).fetchall()
+            LEFT JOIN snapshots s2 ON c.new_snapshot_id=s2.id WHERE c.url=? ORDER BY c.id DESC LIMIT 5""", (url,)).fetchall()
 
         ch_html = '<div class="changes">'
         if changes:
@@ -211,13 +215,13 @@ class ReportGenerator:
                         dp_rel = f"report_assets/{diff_name}"
                     except Exception as e:
                         logger.warning(f"复制 diff 图失败 {dp}: {e}")
-                        dp_rel = dp
+                        dp_rel = dp or ""
                 else:
-                    dp_rel = dp
+                    dp_rel = dp or ""
                 da = ch["detected_at"][:16]
-                ch_html += f'<div class="change-item"><span class="sim {cls}">{sim:.1%}</span><img class="diff-thumb" src="{dp_rel}" loading="lazy" alt="diff"><div class="change-text"><i class="fas fa-arrow-right"></i> <span class="muted">{da}</span></div></div>'
+                ch_html += f'<div class="change-item"><span class="sim {cls}">{sim:.1%}</span><img class="diff-thumb" src="{escape(dp_rel)}" loading="lazy" alt="diff"><div class="change-text"><i class="fas fa-arrow-right"></i> <span class="muted">{da}</span></div></div>'
         else:
             ch_html += '<p style="color:#6b6b82;padding:10px">暂无变更记录</p>'
         ch_html += '</div>'
 
-        return f'<div class="url-section"><div class="url-header"><h2><i class="fas fa-link"></i> {url}</h2><span class="badge"><i class="far fa-calendar-alt"></i> {snap_count} 张截图</span></div>{timeline}{ch_html}</div>'
+        return f'<div class="url-section"><div class="url-header"><h2><i class="fas fa-link"></i> {escape(url)}</h2><span class="badge"><i class="far fa-calendar-alt"></i> {snap_count} 张截图</span></div>{timeline}{ch_html}</div>'

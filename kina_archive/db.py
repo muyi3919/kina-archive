@@ -78,9 +78,9 @@ class ArchiveDB:
                    diff_path: str, similarity: float, pixel_diff: int):
         self.conn.execute(
             """INSERT INTO changes
-               (url, old_snapshot_id, new_snapshot_id, diff_path, similarity, pixel_diff_count)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (url, old_id, new_id, diff_path, similarity, pixel_diff)
+               (url, old_snapshot_id, new_snapshot_id, diff_path, similarity, pixel_diff_count, detected_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (url, old_id, new_id, diff_path, similarity, pixel_diff, datetime.now().isoformat())
         )
         self.conn.commit()
 
@@ -90,7 +90,7 @@ class ArchiveDB:
                FROM changes c
                LEFT JOIN snapshots s1 ON c.old_snapshot_id = s1.id
                LEFT JOIN snapshots s2 ON c.new_snapshot_id = s2.id
-               WHERE c.url = ? ORDER BY c.detected_at DESC LIMIT ?""",
+               WHERE c.url = ? ORDER BY c.id DESC LIMIT ?""",
             (url, limit)
         )
         return cursor.fetchall()

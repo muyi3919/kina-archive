@@ -8,8 +8,8 @@ import logging
 from datetime import datetime, timedelta
 
 from .db import ArchiveDB
-from .screenshot import Screenshotter
-from .compare import ImageComparator
+from .screenshot import Screenshotter, ScreenshotError
+from .compare import ImageComparator, SIMILARITY_LOW, SIMILARITY_CHANGE, _parse_regions
 from .report import ReportGenerator
 
 __version__ = "1.1.3"
@@ -33,136 +33,109 @@ def print_logo():
     print("")
 
 
-def parse_ignore_regions(regions_str):
-    if not regions_str:
-        return None
-    regions = []
-    for part in regions_str.split(";"):
-        coords = []
-        for c in part.split(","):
-            c = c.strip()
-            if c.endswith("pct"):
-                coords.append(c)
-            else:
-                coords.append(int(c))
-        if len(coords) == 4:
-            regions.append(tuple(coords))
-    return regions if regions else None
+def ignore_regions_arg(value):
+    try:
+        _parse_regions(value, 1, 1)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e))
+    return value
+
+
+def _printer(quiet):
+    return (lambda *args: None) if quiet else print
+
+
+def _file_md5(path):
+    with open(path, "rb") as f:
+        return hashlib.md5(f.read()).hexdigest()
+
+
+def _take_snapshot(args, db, screenshotter, comparator, echo, **capture_options):
+    """截图、与上一张对比并入库"""
+    logger = logging.getLogger("kina_archive.cli")
+    image_path, width, height = screenshotter.capture(args.url, **capture_options)
+
+    img_hash = _file_md5(image_path)
+    size = os.path.getsize(image_path)
+
+    last = db.get_last_snapshot(args.url)
+    if last and not (os.path.exists(last["image_path"])
+                     and _file_md5(last["image_path"]) == last["image_hash"]):
+        logger.warning("上一张截图已丢失或损坏，跳过对比: " + last["image_path"])
+        last = None
+    if last and last["image_hash"] == img_hash:
+        echo("  无变化，删除重复截图")
+        os.remove(image_path)
+        return
+
+    # 先对比再入库：对比出错时不会留下没有变更记录的新快照
+    result = None
+    if last:
+        echo("  对比中... [模式: " + args.mode + "]")
+        result = comparator.compare(
+            last["image_path"], image_path, mode=args.mode, ignore_regions=args.ignore
+        )
+
+    snap_id = db.add_snapshot(args.url, image_path, img_hash, size, width, height)
+    echo("  已保存 #" + str(snap_id) + ": " + image_path)
+
+    if result:
+        similarity, diff_path, pixel_diff = result
+        db.add_change(args.url, last["id"], snap_id, diff_path, similarity, pixel_diff)
+        echo("  相似度: {:.2%}".format(similarity))
+        if similarity < SIMILARITY_LOW:
+            echo("  相似度极低，可能是验证码/故障页面")
+        elif similarity < SIMILARITY_CHANGE:
+            echo("  检测到明显变化!")
+        echo("  差异图: " + diff_path)
 
 
 def snapshot_cmd(args):
     setup_logging(args.verbose, args.quiet)
-    db = ArchiveDB(args.db)
+    echo = _printer(args.quiet)
     screenshotter = Screenshotter(args.output, browser=args.browser, timeout=args.timeout)
     comparator = ImageComparator(args.output)
 
-    print("截图: " + args.url)
-    logger = logging.getLogger("kina_archive.cli")
-    logger.info("开始截图: " + args.url + ", mode=" + args.mode)
-
-    image_path, width, height = screenshotter.capture(
-        args.url, args.width, args.height, not args.viewport
-    )
-
-    with open(image_path, "rb") as f:
-        img_hash = hashlib.md5(f.read()).hexdigest()
-    size = os.path.getsize(image_path)
-
-    last = db.get_last_snapshot(args.url)
-    if last and last["image_hash"] == img_hash:
-        print("  无变化，删除重复截图")
-        os.remove(image_path)
-        db.close()
-        return
-
-    snap_id = db.add_snapshot(args.url, image_path, img_hash, size, width, height)
-    print("  已保存 #" + str(snap_id) + ": " + image_path)
-    logger.info("截图已保存: #" + str(snap_id))
-
-    if last:
-        print("  对比中... [模式: " + args.mode + "]")
-        ignore = parse_ignore_regions(args.ignore)
-        similarity, diff_path, pixel_diff = comparator.compare(
-            last["image_path"], image_path, mode=args.mode, ignore_regions=ignore
-        )
-        db.add_change(args.url, last["id"], snap_id, diff_path, similarity, pixel_diff)
-        print("  相似度: {:.2%}".format(similarity))
-        from .compare import SIMILARITY_LOW, SIMILARITY_CHANGE
-        if similarity < SIMILARITY_LOW:
-            print("  相似度极低，可能是验证码/故障页面")
-        elif similarity < SIMILARITY_CHANGE:
-            print("  检测到明显变化!")
-        print("  差异图: " + diff_path)
-        logger.info("对比完成: similarity=" + str(similarity) + ", diff=" + diff_path)
-
-    db.close()
+    echo("截图: " + args.url)
+    with ArchiveDB(args.db) as db:
+        _take_snapshot(args, db, screenshotter, comparator, echo,
+                       width=args.width, height=args.height, full_page=not args.viewport)
 
 
 def watch_cmd(args):
     setup_logging(args.verbose, args.quiet)
-    db = ArchiveDB(args.db)
+    echo = _printer(args.quiet)
     screenshotter = Screenshotter(args.output, browser=args.browser, timeout=args.timeout)
     comparator = ImageComparator(args.output)
-    ignore = parse_ignore_regions(args.ignore)
     logger = logging.getLogger("kina_archive.cli")
 
-    print("监控: " + args.url)
-    print("间隔: " + str(args.interval) + "秒 | 模式: " + args.mode + " | 按 Ctrl+C 停止")
-    print("")
-    logger.info("开始监控: " + args.url + ", interval=" + str(args.interval) + "s, mode=" + args.mode)
+    echo("监控: " + args.url)
+    echo("间隔: " + str(args.interval) + "秒 | 模式: " + args.mode + " | 按 Ctrl+C 停止")
 
     count = 0
-    try:
-        while True:
-            print("")
-            print("--- [" + datetime.now().strftime("%H:%M:%S") + "] 第 " + str(count + 1) + " 次截图 ---")
+    with ArchiveDB(args.db) as db:
+        try:
+            while True:
+                echo("")
+                echo("--- [" + datetime.now().strftime("%H:%M:%S") + "] 第 " + str(count + 1) + " 次截图 ---")
+                try:
+                    _take_snapshot(args, db, screenshotter, comparator, echo)
+                except ScreenshotError as e:
+                    logger.error(str(e))
 
-            image_path, width, height = screenshotter.capture(args.url)
+                count += 1
+                if args.count and count >= args.count:
+                    echo("")
+                    echo("已完成 " + str(count) + " 次截图")
+                    break
 
-            with open(image_path, "rb") as f:
-                img_hash = hashlib.md5(f.read()).hexdigest()
-            size = os.path.getsize(image_path)
+                next_time = datetime.now() + timedelta(seconds=args.interval)
+                echo("  下次: " + next_time.strftime("%H:%M:%S"))
+                time.sleep(args.interval)
 
-            last = db.get_last_snapshot(args.url)
-            if last and last["image_hash"] == img_hash:
-                print("  无变化")
-                os.remove(image_path)
-            else:
-                snap_id = db.add_snapshot(args.url, image_path, img_hash, size, width, height)
-                print("  已保存 #" + str(snap_id))
-                logger.info("监控截图已保存: #" + str(snap_id))
-
-                if last:
-                    similarity, diff_path, pixel_diff = comparator.compare(
-                        last["image_path"], image_path, mode=args.mode, ignore_regions=ignore
-                    )
-                    db.add_change(args.url, last["id"], snap_id, diff_path, similarity, pixel_diff)
-                    print("  相似度: {:.2%}".format(similarity))
-                    from .compare import SIMILARITY_LOW, SIMILARITY_CHANGE
-                    if similarity < SIMILARITY_LOW:
-                        print("  相似度极低，可能是验证码/故障页面")
-                    elif similarity < SIMILARITY_CHANGE:
-                        print("  检测到变化! 差异图: " + diff_path)
-                    logger.info("监控对比: similarity=" + str(similarity))
-
-            count += 1
-            if args.count and count >= args.count:
-                print("")
-                print("已完成 " + str(count) + " 次截图")
-                logger.info("监控完成: " + str(count) + " 次截图")
-                break
-
-            next_time = datetime.now() + timedelta(seconds=args.interval)
-            print("  下次: " + next_time.strftime("%H:%M:%S"))
-            time.sleep(args.interval)
-
-    except KeyboardInterrupt:
-        print("")
-        print("")
-        print("共截图 " + str(count) + " 次，再见")
-        logger.info("监控中断: 共 " + str(count) + " 次截图")
-
-    db.close()
+        except KeyboardInterrupt:
+            echo("")
+            echo("共截图 " + str(count) + " 次，再见")
 
 
 def history_cmd(args):
@@ -193,12 +166,12 @@ def history_cmd(args):
 
 def report_cmd(args):
     setup_logging(args.verbose, args.quiet)
-    print("正在生成报告...")
-    generator = ReportGenerator(args.db)
-    path = generator.generate(args.output)
-    print("报告已保存: " + path)
-    print("用浏览器打开查看")
-    print("提示: 将报告所在目录打包即可分享")
+    echo = _printer(args.quiet)
+    echo("正在生成报告...")
+    path = ReportGenerator(args.db).generate(args.output)
+    echo("报告已保存: " + path)
+    echo("用浏览器打开查看")
+    echo("提示: 将报告所在目录打包即可分享")
 
 
 def stats_cmd(args):
@@ -226,7 +199,8 @@ def _add_common_args(parser):
                         help="指定浏览器（默认自动检测）")
     parser.add_argument("--mode", "-m", choices=["pixel", "phash", "content"], default="pixel",
                         help="对比模式（默认: pixel）")
-    parser.add_argument("--ignore", "-I", help="忽略区域，格式: x,y,w,h;x,y,w,h，支持百分比如 0,0,100pct,20pct")
+    parser.add_argument("--ignore", "-I", type=ignore_regions_arg,
+                        help="忽略区域，格式: x,y,w,h;x,y,w,h，支持百分比如 0,0,100%%,20%%")
     parser.add_argument("--timeout", "-t", type=int, default=60,
                         help="截图超时时间(秒)，默认60")
     parser.add_argument("--verbose", "-v", action="store_true", help="详细日志输出")
@@ -234,6 +208,10 @@ def _add_common_args(parser):
 
 
 def main():
+    # Windows 重定向输出时可能使用无法表示中文的编码
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="replace")
+
     parser = argparse.ArgumentParser(
         description="kina-archive: 网页时光机 v" + __version__,
         epilog="示例: kina-archive snapshot https://kina.ink"
@@ -283,7 +261,10 @@ def main():
         "stats": stats_cmd,
     }
 
-    commands[args.command](args)
+    try:
+        commands[args.command](args)
+    except (ScreenshotError, FileNotFoundError) as e:
+        sys.exit("错误: " + str(e))
 
 
 if __name__ == "__main__":

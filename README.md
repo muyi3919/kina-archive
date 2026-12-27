@@ -67,6 +67,8 @@ pip install -e .
 | Microsoft Edge | [官网下载](https://www.microsoft.com/edge) | [官网下载](https://www.microsoft.com/edge) | - |
 | Mozilla Firefox | [官网下载](https://www.mozilla.org/firefox) | [官网下载](https://www.mozilla.org/firefox) | `sudo apt install firefox` |
 
+Linux 上如果差异图中的中文显示为方块，请安装中文字体：`sudo apt install fonts-noto-cjk`
+
 ---
 
 ## 使用方法
@@ -196,7 +198,7 @@ kina-archive report
 ## 技术栈
 
 - Python 3.8+
-- Pillow（图像处理）
+- Pillow / NumPy（图像处理）
 - SQLite（数据存储）
 - Chrome / Edge / Firefox Headless（截图引擎）
 

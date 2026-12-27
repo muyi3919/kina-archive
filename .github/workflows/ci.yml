@@ -10,8 +10,9 @@ jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest, macos-latest]
         python-version: ['3.9', '3.10', '3.11']
 
     steps:
@@ -29,7 +30,7 @@ jobs:
         pip install pytest Pillow
 
     - name: Run tests
-      run: pytest test_basic.py -v
+      run: pytest tests -v
 
     - name: Test CLI help
       run: |
