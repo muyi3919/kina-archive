@@ -7,6 +7,7 @@ import argparse
 import logging
 from datetime import datetime, timedelta
 
+from .cdp import MAX_CAPTURE_HEIGHT
 from .db import ArchiveDB
 from .screenshot import Screenshotter, ScreenshotError
 from .compare import ImageComparator, SIMILARITY_LOW, SIMILARITY_CHANGE, _parse_regions
@@ -99,7 +100,7 @@ def snapshot_cmd(args):
     echo("截图: " + args.url)
     with ArchiveDB(args.db) as db:
         _take_snapshot(args, db, screenshotter, comparator, echo,
-                       width=args.width, height=args.height, full_page=not args.viewport)
+                       width=args.width, height=args.height, full_page=args.full_page)
 
 
 def watch_cmd(args):
@@ -119,7 +120,8 @@ def watch_cmd(args):
                 echo("")
                 echo("--- [" + datetime.now().strftime("%H:%M:%S") + "] 第 " + str(count + 1) + " 次截图 ---")
                 try:
-                    _take_snapshot(args, db, screenshotter, comparator, echo)
+                    _take_snapshot(args, db, screenshotter, comparator, echo,
+                                   full_page=args.full_page)
                 except ScreenshotError as e:
                     logger.error(str(e))
 
@@ -194,6 +196,11 @@ def stats_cmd(args):
     db.close()
 
 
+def _add_full_page_arg(parser):
+    parser.add_argument("--full-page", "-F", action="store_true",
+                        help="截取完整页面，最高 " + str(MAX_CAPTURE_HEIGHT) + "px（默认只截首屏）")
+
+
 def _add_common_args(parser):
     parser.add_argument("--browser", "-b", choices=["chrome", "edge", "firefox"],
                         help="指定浏览器（默认自动检测）")
@@ -226,13 +233,16 @@ def main():
     snap.add_argument("url", help="目标网址")
     snap.add_argument("--width", "-W", type=int, default=1920)
     snap.add_argument("--height", "-H", type=int, default=1080)
-    snap.add_argument("--viewport", "-V", action="store_true", help="仅视口，不截全页")
+    area = snap.add_mutually_exclusive_group()
+    _add_full_page_arg(area)
+    area.add_argument("--viewport", "-V", action="store_true", help="只截首屏（已是默认行为）")
     _add_common_args(snap)
 
     watch = subparsers.add_parser("watch", help="持续监控")
     watch.add_argument("url", help="目标网址")
     watch.add_argument("--interval", "-i", type=int, default=3600, help="截图间隔(秒)")
     watch.add_argument("--count", "-c", type=int, default=0, help="截图次数(0=无限)")
+    _add_full_page_arg(watch)
     _add_common_args(watch)
 
     hist = subparsers.add_parser("history", help="查看历史")

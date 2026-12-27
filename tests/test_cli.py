@@ -73,10 +73,22 @@ def changes(url):
         return [dict(row) for row in db.get_changes(url)]
 
 
-def test_full_page_and_viewport(run, site):
-    run("snapshot", site.url)
-    run("snapshot", site.url, "--viewport")
-    assert [(s["width"], s["height"]) for s in snapshots(site.url)] == [(1920, 3000), (1920, 1080)]
+@pytest.mark.parametrize("options, height", [([], 1080), (["--viewport"], 1080), (["--full-page"], 3000)])
+def test_snapshot_area(run, site, options, height):
+    run("snapshot", site.url, *options)
+    assert [(s["width"], s["height"]) for s in snapshots(site.url)] == [(1920, height)]
+
+
+@pytest.mark.parametrize("options, height", [([], 1080), (["--full-page"], 3000)])
+def test_watch_area(run, site, options, height):
+    run("watch", site.url, "-i", "0", "-c", "1", *options)
+    assert [s["height"] for s in snapshots(site.url)] == [height]
+
+
+def test_viewport_conflicts_with_full_page(run):
+    with pytest.raises(SystemExit) as e:
+        run("snapshot", "http://127.0.0.1:9/", "--viewport", "--full-page")
+    assert e.value.code == 2
 
 
 @pytest.mark.parametrize("ignore", ["0,0,100%,20%", "0,0,100pct,20pct"])
@@ -149,7 +161,7 @@ def test_unresponsive_resource_does_not_fail_capture(run, site, tmp_path, monkey
     profiles.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(profiles))
     site.pages["/"] += "<img src='/hang.png'>"
-    run("snapshot", site.url, "--timeout", "10")
+    run("snapshot", site.url, "--full-page", "--timeout", "10")
     assert snapshots(site.url)[0]["height"] >= 3000
     assert os.listdir(profiles) == []
 
@@ -158,7 +170,7 @@ def test_quiet_and_nested_output(run, site, capsys):
     run("-o", "a/b", "snapshot", site.url, "--quiet")
     assert capsys.readouterr().out == ""
     with Image.open(snapshots(site.url)[0]["image_path"]) as img:
-        assert img.height == 3000
+        assert img.height == 1080
 
 
 def test_report_without_database(run):

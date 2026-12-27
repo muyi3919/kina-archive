@@ -159,7 +159,7 @@ class Screenshotter:
         return None
 
     def capture(self, url: str, width: int = 1920, height: int = 1080,
-                full_page: bool = True) -> tuple:
+                full_page: bool = False) -> tuple:
         """截图并返回 (路径, 宽, 高)，失败时抛出 ScreenshotError"""
         target = url if "://" in url else "http://" + url
         domain = re.sub(r"[^A-Za-z0-9-]", "_", urlparse(target).netloc.rpartition("@")[2])
