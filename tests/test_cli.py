@@ -1,6 +1,7 @@
 """用真实浏览器和本地 HTTP 服务测试命令行"""
 import os
 import sys
+import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -24,8 +25,13 @@ def browser(tmp_path_factory):
 def site(browser):
     pages = {"/": "<body style='margin:0'><div style='height:3000px;background:#abc'>v1</div>"}
 
+    stop = threading.Event()
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path == "/hang.png":
+                stop.wait(60)
+                return
             body = pages.get(self.path, "").encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
@@ -41,6 +47,7 @@ def site(browser):
     server.pages = pages
     server.url = f"http://127.0.0.1:{server.server_port}/"
     yield server
+    stop.set()
     server.shutdown()
     server.server_close()
 
@@ -135,6 +142,16 @@ def test_page_with_dialog_does_not_hang(run, site):
     site.pages["/"] += "<script>alert(1)</script>"
     run("snapshot", site.url, "--timeout", "30")
     assert len(snapshots(site.url)) == 1
+
+
+def test_unresponsive_resource_does_not_fail_capture(run, site, tmp_path, monkeypatch):
+    profiles = tmp_path / "tmp"
+    profiles.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(profiles))
+    site.pages["/"] += "<img src='/hang.png'>"
+    run("snapshot", site.url, "--timeout", "10")
+    assert snapshots(site.url)[0]["height"] >= 3000
+    assert os.listdir(profiles) == []
 
 
 def test_quiet_and_nested_output(run, site, capsys):

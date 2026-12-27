@@ -2,6 +2,7 @@
 import base64
 import json
 import logging
+import os
 import queue
 import re
 import shutil
@@ -30,10 +31,10 @@ class _Session:
         self._events = []
         # Chrome 会拒绝带 Origin 头的调试连接
         self._ws = websocket.create_connection(
-            ws_url, timeout=self._remaining(), suppress_origin=True
+            ws_url, timeout=self.remaining(), suppress_origin=True
         )
 
-    def _remaining(self) -> float:
+    def remaining(self) -> float:
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise CDPError("超时")
@@ -47,8 +48,8 @@ class _Session:
         self._ws.send(json.dumps(message))
         return self._last_id
 
-    def _receive(self) -> dict:
-        self._ws.settimeout(self._remaining())
+    def _receive(self, max_wait: float = float("inf")) -> dict:
+        self._ws.settimeout(min(self.remaining(), max_wait))
         message = json.loads(self._ws.recv())
         # 未处理的 alert/confirm 会一直阻塞页面加载
         if message.get("method") == "Page.javascriptDialogOpening":
@@ -66,12 +67,20 @@ class _Session:
             if "method" in message:
                 self._events.append(message)
 
-    def wait_event(self, predicate):
+    def wait_event(self, predicate, max_wait: float = float("inf")) -> bool:
+        """等待匹配的事件，超过 max_wait 秒返回 False"""
+        give_up_at = time.monotonic() + max_wait
         while True:
             while self._events:
                 if predicate(self._events.pop(0)):
-                    return
-            message = self._receive()
+                    return True
+            remaining = give_up_at - time.monotonic()
+            if remaining <= 0:
+                return False
+            try:
+                message = self._receive(remaining)
+            except websocket.WebSocketTimeoutException:
+                continue
             if "method" in message:
                 self._events.append(message)
 
@@ -116,14 +125,19 @@ def _capture(session: _Session, url: str, width: int, height: int, full_page: bo
     if error:
         raise CDPError(error)
 
-    def page_loaded(event):
-        if event["method"] != "Page.lifecycleEvent":
-            return False
-        params = event["params"]
-        return (params["name"] == "load" and params["frameId"] == blank["id"]
-                and params["loaderId"] != blank["loaderId"])
+    def reached(name):
+        def matches(event):
+            if event["method"] != "Page.lifecycleEvent":
+                return False
+            params = event["params"]
+            return (params["name"] == name and params["frameId"] == blank["id"]
+                    and params["loaderId"] != blank["loaderId"])
+        return matches
 
-    session.wait_event(page_loaded)
+    session.wait_event(reached("DOMContentLoaded"))
+    # 个别资源一直不响应时 load 不会触发，留一半时间用于截图
+    if not session.wait_event(reached("load"), max_wait=session.remaining() / 2):
+        logger.warning(f"部分资源未加载完，直接截图: {url}")
 
     if full_page:
         content_height = session.call("Page.getLayoutMetrics")["cssContentSize"]["height"]
@@ -135,6 +149,16 @@ def _capture(session: _Session, url: str, width: int, height: int, full_page: bo
         clip={"x": 0, "y": 0, "width": width, "height": height, "scale": 1}
     )
     return base64.b64decode(shot["data"])
+
+
+def _remove_profile(profile: str):
+    # 主进程退出后，子进程可能还会短暂写入配置目录
+    for _ in range(10):
+        shutil.rmtree(profile, ignore_errors=True)
+        if not os.path.exists(profile):
+            return
+        time.sleep(0.2)
+    logger.warning(f"无法删除临时目录: {profile}")
 
 
 def capture_png(browser_args: list, url: str, width: int, height: int,
@@ -168,4 +192,4 @@ def capture_png(browser_args: list, url: str, width: int, height: int,
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
-        shutil.rmtree(profile, ignore_errors=True)
+        _remove_profile(profile)
