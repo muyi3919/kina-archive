@@ -27,7 +27,8 @@ setup(
     python_requires=">=3.8",
     install_requires=[
         "Pillow>=9.0.0",
-        "requests>=2.25.0",
+        "numpy>=1.20",
+        "websocket-client>=1.0",
     ],
     entry_points={
         "console_scripts": [
