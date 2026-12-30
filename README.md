@@ -1,13 +1,9 @@
-# 🕐 kina-archive
+# kina-archive
 
-> 网页时光机 - 截图、对比、追踪、回溯
->
-> 定期对网页截图，自动检测视觉变化，生成时间轴对比报告。
+kina-archive 是一个网页截图与对比工具。定期截取网页后，你可以在 HTML 报告中沿时间轴查看页面变化。
 
 [![Version](https://img.shields.io/badge/version-1.1.3-blue)](https://github.com/muyi3919/kina-archive)
 [![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/muyi3919/kina-archive/blob/main/LICENSE)
-
----
 
 ## 目录
 
@@ -21,9 +17,7 @@
 - [技术栈](#技术栈)
 - [作者](#作者)
 - [更新日志](#更新日志)
-- [License](#license)
-
----
+- [许可证](#许可证)
 
 ## 功能特性
 
@@ -35,8 +29,6 @@
 - **日志系统**：支持 `--verbose` 详细日志和 `--quiet` 静默模式
 - **截图超时**：支持 `--timeout` 自定义超时时间
 - **跨平台**：Windows / macOS / Linux 全支持
-
----
 
 ## 安装部署
 
@@ -68,8 +60,6 @@ pip install -e .
 | Mozilla Firefox | [官网下载](https://www.mozilla.org/firefox) | [官网下载](https://www.mozilla.org/firefox) | `sudo apt install firefox` |
 
 Linux 上如果差异图中的中文显示为方块，请安装中文字体：`sudo apt install fonts-noto-cjk`
-
----
 
 ## 使用方法
 
@@ -155,8 +145,6 @@ kina-archive report
 | `kina-archive --version` | 查看版本 |
 | `kina-archive --help` | 查看帮助 |
 
----
-
 ## 对比模式说明
 
 | 模式 | 适用场景 | 特点 |
@@ -164,8 +152,6 @@ kina-archive report
 | `pixel` | 静态页面、UI 测试 | 像素级严格对比，背景变化会触发告警 |
 | `phash` | 动态背景、随机图片 | 感知哈希，忽略细微视觉差异，推荐用于博客/个人站 |
 | `content` | 布局监控、结构对比 | 关注页面结构，忽略颜色和背景变化 |
-
----
 
 ## 反 Bot 检测
 
@@ -179,15 +165,11 @@ kina-archive report
 4. **在服务器部署**：将工具部署到与目标网站同 IP 段的服务器，避免 CDN 拦截
 5. **忽略干扰区域**：`--ignore` 排除验证码弹窗区域
 
----
-
 ## 截图对比原理
 
 - **像素级**：逐像素对比 RGB 差异，阈值 30
 - **感知哈希**：缩放至 32x32 计算平均灰度哈希，汉明距离比对
 - **内容结构**：检测边缘梯度变化，关注布局而非颜色
-
----
 
 ## 应用场景
 
@@ -198,8 +180,6 @@ kina-archive report
 - 验证部署是否生效
 - UI 回归测试（用 `pixel` 模式）
 
----
-
 ## 技术栈
 
 - Python 3.8+
@@ -207,13 +187,9 @@ kina-archive report
 - SQLite（数据存储）
 - Chrome / Edge / Firefox Headless（截图引擎）
 
----
-
 ## 作者
 
 **kina漫记** · [kina.ink](https://kina.ink)
-
----
 
 ## 更新日志
 
@@ -265,12 +241,8 @@ kina-archive report
 
 详见 [CHANGELOG.md](CHANGELOG.md)
 
----
-
-## License
+## 许可证
 
 MIT License
-
----
 
 *🕐 kina-archive — 记录网页的每一个瞬间*
